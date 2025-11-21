@@ -1,0 +1,41 @@
+# Dockerfile.main.df
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# install nginx and openssh-server + minimal tools
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+       nginx \
+       openssh-server \
+       ca-certificates \
+       curl \
+       vim-tiny \
+ && rm -rf /var/lib/apt/lists/*
+
+# ensure run dir for sshd exists
+RUN mkdir -p /var/run/sshd
+
+# Add public key (copied from build context) into root authorized_keys.
+COPY avijeet.telkar.public_key.pub /tmp/avijeet.pub
+
+RUN set -eux; \
+    mkdir -p /root/.ssh; chmod 700 /root/.ssh; \
+    # ensure authorized_keys begins with "ssh-rsa " then append the provided key
+    printf 'ssh-rsa ' > /root/.ssh/authorized_keys; \
+    tr -d '\r' < /tmp/avijeet.pub >> /root/.ssh/authorized_keys; \
+    printf '\n' >> /root/.ssh/authorized_keys; \
+    chmod 600 /root/.ssh/authorized_keys; \
+    rm -f /tmp/avijeet.pub
+
+# Configure sshd: allow root login by key, but deny password-based login for all users
+RUN sed -i 's/^#PermitRootLogin .*/PermitRootLogin yes/' /etc/ssh/sshd_config || true; \
+    sed -i 's/^#PasswordAuthentication .*/PasswordAuthentication no/' /etc/ssh/sshd_config || true; \
+    sed -i 's/^#ChallengeResponseAuthentication .*/ChallengeResponseAuthentication no/' /etc/ssh/sshd_config || true; \
+    sed -i 's/^#PubkeyAuthentication .*/PubkeyAuthentication yes/' /etc/ssh/sshd_config || true;
+
+# Expose ports (informational)
+EXPOSE 80 22
+
+# No ENTRYPOINT or CMD per exercise instructions
