@@ -9,6 +9,13 @@ clone:
 
 
 steps:
+
+- name: process main
+  image: python:3.10.4
+  commands:
+  - cd ${DRONE_BRANCH}
+  - python main.py > output.txt
+
 - name: decrypt - managing secret solution files
   # cp. https://hub.docker.com/r/frapsoft/openssl
   image: frapsoft/openssl
@@ -16,54 +23,15 @@ steps:
     KEY:
       from_secret: key
   commands:
-  - openssl enc -d -aes-256-cbc -md sha256 -pass env:KEY -in ./${DRONE_BRANCH}/src.tar.enc -out ./${DRONE_BRANCH}/src.tar
-  - tar -xvf ./${DRONE_BRANCH}/src.tar
+  - openssl enc -d -aes-256-cbc -md sha256 -pass env:KEY -in ./${DRONE_BRANCH}/solution.py.enc -out ./${DRONE_BRANCH}/solution.py
 
 
-- name: build all docker images needed
-  image: docker
-  volumes:
-  - name: dockersock
-    path: /var/run/docker.sock
+- name: check if main is correct
+  image: python:3.10.4
   commands:
-  - docker --version && cd ${DRONE_BRANCH}
-  - docker --version && cd ../src
-  - docker build --quiet -t ${DRONE_BRANCH}.python.solution -f Dockerfile.python.df .
-  - rm -rf ../src
-  - rm -f ./src.tar
-  - cd ../${DRONE_BRANCH}
-  - docker build --quiet -t ${DRONE_BRANCH}.main -f Dockerfile.main.df .
-
-- name: server.local
-  image: ${DRONE_BRANCH}.main
-  pull: never
-  detach: true
-  commands:
-
-  - caddy run --config /etc/caddy/Caddyfile &
-  - /bin/bash -c 'while true ; do echo "server running on $(hostname)" ; sleep 1 ; done'
-
-
-- name: decrypt again
-  image: frapsoft/openssl
-  environment:
-    KEY:
-      from_secret: key
-  commands:
-  - openssl enc -d -aes-256-cbc -md sha256 -pass env:KEY -in ./${DRONE_BRANCH}/src.tar.enc -out ./${DRONE_BRANCH}/src.tar
-  - tar -xvf ./${DRONE_BRANCH}/src.tar
-
-- name: check if main worked as expected
-  image: ${DRONE_BRANCH}.python.solution
-  pull: never
-  commands:
-  - cd src
-  - python check.py
-
-volumes:
-- name: dockersock
-  host:
-    path: /var/run/docker.sock
+  - cd ${DRONE_BRANCH}
+  - python solution.py > expected_result.txt
+  - diff -s -q output.txt expected_result.txt
 
 trigger:
   branch:
