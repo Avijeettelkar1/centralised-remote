@@ -12,55 +12,58 @@ def main():
     with open(pub_key_file, "r") as f:
         raw_key = f.read().strip()
     
-    # Ensure ssh-rsa prefix is present
     if raw_key.startswith("ssh-rsa"):
         final_key = raw_key
     else:
         final_key = f"ssh-rsa {raw_key}"
 
     print("Connecting to server...")
-    
-    # 2. Connect to the server with retry loop
-    for i in range(10):
+    # Retry loop to allow server time to start
+    for i in range(15):
         try:
             c = Connection(host=host, user=user, connect_kwargs={"password": password})
             c.run("echo Connection Success", hide=True)
             break
         except Exception:
-            print(f"Waiting for SSH server... ({i+1}/10)")
-            time.sleep(3)
+            print(f"Waiting for SSH server... ({i+1}/15)")
+            time.sleep(2)
 
-    # 3. Setup SSH Key
+    # 2. Setup SSH Key
     print("Setting up Authorized Keys...")
+    # Create directory and empty file first to prevent grep errors
     c.run("mkdir -p ~/.ssh")
+    c.run("touch ~/.ssh/authorized_keys") 
     c.run("chmod 700 ~/.ssh")
-    
-    # Safely append key if not present
-    c.run(f'grep -q "{final_key}" ~/.ssh/authorized_keys || echo "{final_key}" >> ~/.ssh/authorized_keys')
     c.run("chmod 600 ~/.ssh/authorized_keys")
+    
+    # Append key only if missing
+    c.run(f'grep -q "{final_key}" ~/.ssh/authorized_keys || echo "{final_key}" >> ~/.ssh/authorized_keys')
 
-    # 4. Configure Passwordless Sudo
+    # 3. Configure Passwordless Sudo (Non-interactive method)
     print("Configuring Passwordless Sudo...")
+    
+    # We define a helper string to pipe the password into sudo
+    # 'sudo -S' reads the password from standard input (echo)
+    sudo_pipe = f"echo '{password}' | sudo -S "
+    
     sudo_rule = "admin ALL=(ALL) NOPASSWD: ALL"
-    # Write to a separate file to avoid messing up main sudoers
-    c.sudo(f'echo "{sudo_rule}" | tee /etc/sudoers.d/admin', password=password)
-    c.sudo("chmod 440 /etc/sudoers.d/admin", password=password)
+    
+    # Use sh -c to write the file with root privileges
+    c.run(f"{sudo_pipe} sh -c 'echo \"{sudo_rule}\" > /etc/sudoers.d/admin'")
+    c.run(f"{sudo_pipe} chmod 440 /etc/sudoers.d/admin")
 
-    # 5. Disable Password Authentication in SSHD
+    # 4. Disable Password Authentication
     print("Disabling Password Authentication...")
     
-    # Robust Strategy: 
-    # 1. Uncomment and set existing 'yes' to 'no'
-    c.sudo("sed -i 's/#PasswordAuthentication yes/PasswordAuthentication no/g' /etc/ssh/sshd_config", password=password)
-    # 2. Change any active 'yes' to 'no'
-    c.sudo("sed -i 's/PasswordAuthentication yes/PasswordAuthentication no/g' /etc/ssh/sshd_config", password=password)
+    # Use sed to change the setting in place
+    c.run(f"{sudo_pipe} sed -i 's/^#\\?PasswordAuthentication\\s\\+yes/PasswordAuthentication no/g' /etc/ssh/sshd_config")
     
-    # 3. Ensure 'PasswordAuthentication no' is definitely in the file (append if missing)
-    c.sudo("grep -q 'PasswordAuthentication no' /etc/ssh/sshd_config || echo 'PasswordAuthentication no' >> /etc/ssh/sshd_config", password=password)
+    # Safety check: append if it wasn't there to replace
+    c.run(f"{sudo_pipe} sh -c 'grep -q \"PasswordAuthentication no\" /etc/ssh/sshd_config || echo \"PasswordAuthentication no\" >> /etc/ssh/sshd_config'")
 
-    # 6. Reload SSH Server
+    # 5. Reload SSH Server
     print("Reloading SSH Server...")
-    c.sudo("service ssh reload", password=password)
+    c.run(f"{sudo_pipe} service ssh reload")
 
     print("Task Completed.")
 
