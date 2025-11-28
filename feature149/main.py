@@ -1,71 +1,68 @@
 import time
-import paramiko
-import sys
-import os
-
-# SERVER INFO
-HOST = "server.local"
-PORT = 22
-USER = "admin"
-PASSWORD = "admin"
-
-PUBLIC_KEY_FILE = "public_key.pub"
-AUTHORIZED_KEYS_DIR = "/home/admin/.ssh"
-AUTHORIZED_KEYS_FILE = f"{AUTHORIZED_KEYS_DIR}/authorized_keys"
-
-def ensure_key_format(pub):
-    pub = pub.strip()
-    if not pub.startswith("ssh-rsa "):
-        return "ssh-rsa " + pub
-    return pub
+from fabric import Connection
 
 def main():
-    # Read the public key
-    with open(PUBLIC_KEY_FILE, "r") as f:
-        pubkey = ensure_key_format(f.read())
+    # --- Configuration ---
+    host = "server.local"
+    user = "admin"
+    password = "admin"
+    pub_key_file = "public_key.pub"
 
-    # 1️⃣ FIRST LOGIN USING PASSWORD
-    ssh = paramiko.SSHClient()
-    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    # 1. Read and Format the Public Key
+    with open(pub_key_file, "r") as f:
+        raw_key = f.read().strip()
+    
+    # Ensure ssh-rsa prefix is present
+    if raw_key.startswith("ssh-rsa"):
+        final_key = raw_key
+    else:
+        final_key = f"ssh-rsa {raw_key}"
 
-    print("Connecting using password...")
-    for _ in range(10):      # retry until SSH server is ready
+    print("Connecting to server...")
+    
+    # 2. Connect to the server with retry loop
+    for i in range(10):
         try:
-            ssh.connect(HOST, port=PORT, username=USER, password=PASSWORD)
+            c = Connection(host=host, user=user, connect_kwargs={"password": password})
+            c.run("echo Connection Success", hide=True)
             break
         except Exception:
-            time.sleep(2)
-    else:
-        print("FAILED: Cannot connect via password")
-        sys.exit(1)
+            print(f"Waiting for SSH server... ({i+1}/10)")
+            time.sleep(3)
 
-    print("Connected.")
+    # 3. Setup SSH Key
+    print("Setting up Authorized Keys...")
+    c.run("mkdir -p ~/.ssh")
+    c.run("chmod 700 ~/.ssh")
+    
+    # Safely append key if not present
+    c.run(f'grep -q "{final_key}" ~/.ssh/authorized_keys || echo "{final_key}" >> ~/.ssh/authorized_keys')
+    c.run("chmod 600 ~/.ssh/authorized_keys")
 
-    # 2️⃣ SETUP ~/.ssh
-    ssh.exec_command(f"mkdir -p {AUTHORIZED_KEYS_DIR}")
-    ssh.exec_command(f"chmod 700 {AUTHORIZED_KEYS_DIR}")
+    # 4. Configure Passwordless Sudo
+    print("Configuring Passwordless Sudo...")
+    sudo_rule = "admin ALL=(ALL) NOPASSWD: ALL"
+    # Write to a separate file to avoid messing up main sudoers
+    c.sudo(f'echo "{sudo_rule}" | tee /etc/sudoers.d/admin', password=password)
+    c.sudo("chmod 440 /etc/sudoers.d/admin", password=password)
 
-    # 3️⃣ WRITE PUBLIC KEY INTO authorized_keys
-    ssh.exec_command(f'echo "{pubkey}" > {AUTHORIZED_KEYS_FILE}')
-    ssh.exec_command(f"chmod 600 {AUTHORIZED_KEYS_FILE}")
+    # 5. Disable Password Authentication in SSHD
+    print("Disabling Password Authentication...")
+    
+    # Robust Strategy: 
+    # 1. Uncomment and set existing 'yes' to 'no'
+    c.sudo("sed -i 's/#PasswordAuthentication yes/PasswordAuthentication no/g' /etc/ssh/sshd_config", password=password)
+    # 2. Change any active 'yes' to 'no'
+    c.sudo("sed -i 's/PasswordAuthentication yes/PasswordAuthentication no/g' /etc/ssh/sshd_config", password=password)
+    
+    # 3. Ensure 'PasswordAuthentication no' is definitely in the file (append if missing)
+    c.sudo("grep -q 'PasswordAuthentication no' /etc/ssh/sshd_config || echo 'PasswordAuthentication no' >> /etc/ssh/sshd_config", password=password)
 
-    print("Public key installed.")
+    # 6. Reload SSH Server
+    print("Reloading SSH Server...")
+    c.sudo("service ssh reload", password=password)
 
-    # 4️⃣ ENABLE PASSWORDLESS SUDO
-    ssh.exec_command('echo "admin ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/admin')
-
-    print("Passwordless sudo enabled.")
-
-    # 5️⃣ DISABLE PASSWORD LOGIN IN SSHD
-    ssh.exec_command('sudo sed -i "s/^#PasswordAuthentication yes/PasswordAuthentication no/" /etc/ssh/sshd_config')
-    ssh.exec_command('sudo sed -i "s/^PasswordAuthentication yes/PasswordAuthentication no/" /etc/ssh/sshd_config')
-    ssh.exec_command('sudo sed -i "s/^PasswordAuthentication no/PasswordAuthentication no/" /etc/ssh/sshd_config')
-
-    ssh.exec_command("sudo systemctl reload sshd")
-    print("Password login disabled.")
-
-    ssh.close()
-    print("DONE.")
+    print("Task Completed.")
 
 if __name__ == "__main__":
     main()
