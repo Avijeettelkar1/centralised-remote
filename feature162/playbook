@@ -1,4 +1,7 @@
 ---
+# ----------------------------------------
+# Play 1: Apache2 Setup (Node 2)
+# ----------------------------------------
 - hosts: node2.local
   become: yes
   tasks:
@@ -19,12 +22,17 @@
         state: started
         enabled: yes
 
+# ----------------------------------------
+# Play 2: Tomcat Setup (Node 3)
+# ----------------------------------------
 - hosts: node3.local
   become: yes
   tasks:
-    - name: Install Java
+    - name: Install Java and Entropy Generator
       apt:
-        name: default-jdk
+        name: 
+          - default-jdk
+          - haveged  # CRITICAL: Fixes Tomcat startup hangs
         state: present
         update_cache: yes
 
@@ -43,17 +51,21 @@
     - name: Make Scripts Executable
       shell: chmod +x /usr/local/apache-tomcat-9.0.39/bin/*.sh
 
-    - name: Start Tomcat (Entropy Fix)
+    - name: Start Tomcat (Robust Config)
       shell: /usr/local/apache-tomcat-9.0.39/bin/startup.sh
       environment:
+        JAVA_HOME: "/usr/lib/jvm/default-java"
         CATALINA_OPTS: "-Djava.security.egd=file:/dev/./urandom"
 
     - name: Wait for Tomcat Port 8080
       wait_for:
         port: 8080
-        delay: 5
-        timeout: 60
+        delay: 10
+        timeout: 120
 
+# ----------------------------------------
+# Play 3: Nginx Load Balancer (Node 1)
+# ----------------------------------------
 - hosts: node1.local
   become: yes
   tasks:
