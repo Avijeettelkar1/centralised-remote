@@ -1,76 +1,6 @@
 ---
-# ----------------------------------------
-# Play 1: Apache2 Setup (Node 2)
-# ----------------------------------------
-- hosts: node2.local
-  become: yes
-  tasks:
-    - name: Install Apache2
-      apt:
-        name: apache2
-        state: latest
-        update_cache: yes
-
-    - name: Set Apache Homepage
-      copy:
-        content: "yuulywvendeh"
-        dest: /var/www/html/index.html
-
-    - name: Start Apache2
-      service:
-        name: apache2
-        state: started
-        enabled: yes
-
-# ----------------------------------------
-# Play 2: Tomcat Setup (Node 3)
-# ----------------------------------------
-- hosts: node3.local
-  become: yes
-  tasks:
-    - name: Install Java
-      apt:
-        name: default-jdk
-        state: present
-        update_cache: yes
-
-    - name: Download Tomcat 9.0.39
-      unarchive:
-        src: https://archive.apache.org/dist/tomcat/tomcat-9/v9.0.39/bin/apache-tomcat-9.0.39.tar.gz
-        dest: /usr/local
-        remote_src: yes
-        creates: /usr/local/apache-tomcat-9.0.39
-
-    - name: Set Tomcat Homepage
-      copy:
-        content: "slzsyxbsoypk"
-        dest: /usr/local/apache-tomcat-9.0.39/webapps/ROOT/index.html
-
-    # FIX: Create setenv.sh. This forces Tomcat to use /dev/urandom
-    - name: Create Tomcat Configuration File (setenv.sh)
-      copy:
-        dest: /usr/local/apache-tomcat-9.0.39/bin/setenv.sh
-        mode: '0755'
-        content: |
-          export JAVA_HOME=/usr/lib/jvm/default-java
-          export CATALINA_OPTS="$CATALINA_OPTS -Djava.security.egd=file:/dev/./urandom"
-
-    - name: Make Scripts Executable
-      shell: chmod +x /usr/local/apache-tomcat-9.0.39/bin/*.sh
-
-    - name: Start Tomcat
-      shell: /usr/local/apache-tomcat-9.0.39/bin/startup.sh
-
-    - name: Wait for Tomcat Port 8080
-      wait_for:
-        port: 8080
-        delay: 5
-        timeout: 120
-
-# ----------------------------------------
-# Play 3: Nginx Load Balancer (Node 1)
-# ----------------------------------------
-- hosts: node1.local
+- name: Configure Nginx Load Balancer
+  hosts: node1.local
   become: yes
   tasks:
     - name: Install Nginx
@@ -79,16 +9,24 @@
         state: latest
         update_cache: yes
 
-    - name: Set Worker Processes
+    - name: Set Nginx worker processes to 1
       lineinfile:
         path: /etc/nginx/nginx.conf
         regexp: '^worker_processes'
         line: 'worker_processes 1;'
+        state: present
+      notify: Restart Nginx
 
-    - name: Configure Load Balancer
-      copy:
-        dest: /etc/nginx/sites-available/default
-        content: |
+    - name: Remove default Nginx site config
+      file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+
+    - name: Configure Nginx upstream and server
+      blockinfile:
+        path: /etc/nginx/conf.d/load-balancer.conf
+        create: yes
+        block: |
           upstream backend {
               server node2.local weight=3;
               server node3.local:8080 weight=1;
@@ -98,11 +36,104 @@
               listen 80;
               location / {
                   proxy_pass http://backend;
-                  proxy_set_header Host $host;
               }
           }
+      notify: Restart Nginx
 
+  handlers:
     - name: Restart Nginx
       service:
         name: nginx
         state: restarted
+
+- name: Configure Apache 2 Web Server
+  hosts: node2.local
+  become: yes
+  tasks:
+    - name: Install latest Apache 2
+      apt:
+        name: apache2
+        state: latest
+        update_cache: yes
+
+    - name: Create Apache homepage with required string
+      copy:
+        dest: /var/www/html/index.html
+        content: |
+          <html>
+          <head><title>Apache Node</title></head>
+          <body>
+          <p>yuulywvendeh</p>
+          </body>
+          </html>
+        mode: '0644'
+    
+    - name: Start Apache2
+      service:
+        name: apache2
+        state: started
+        enabled: yes
+
+- name: Configure Tomcat Web Server
+  hosts: node3.local
+  become: yes
+  vars:
+    tomcat_version: "9.0.39"
+    tomcat_archive: "apache-tomcat-{{ tomcat_version }}.tar.gz"
+    tomcat_url: "https://archive.apache.org/dist/tomcat/tomcat-9/v{{ tomcat_version }}/bin/{{ tomcat_archive }}"
+    tomcat_install_dir: "/usr/local"
+    tomcat_home: "{{ tomcat_install_dir }}/apache-tomcat-{{ tomcat_version }}"
+
+  tasks:
+    - name: Install default JDK
+      apt:
+        name: default-jdk
+        state: present
+        update_cache: yes
+
+    - name: Download Tomcat {{ tomcat_version }}
+      get_url:
+        url: "{{ tomcat_url }}"
+        dest: "/tmp/{{ tomcat_archive }}"
+
+    - name: Extract Tomcat to {{ tomcat_install_dir }}
+      unarchive:
+        src: "/tmp/{{ tomcat_archive }}"
+        dest: "{{ tomcat_install_dir }}"
+        remote_src: yes
+        creates: "{{ tomcat_home }}"
+
+    - name: Ensure Tomcat webapps ROOT directory exists
+      file:
+        path: "{{ tomcat_home }}/webapps/ROOT"
+        state: directory
+
+    - name: Create Tomcat homepage with required string
+      copy:
+        dest: "{{ tomcat_home }}/webapps/ROOT/index.html"
+        content: |
+          <html>
+          <head><title>Tomcat Node</title></head>
+          <body>
+          <p>slzsyxbsoypk</p>
+          </body>
+          </html>
+        mode: '0644'
+
+    # Using setenv.sh for valid RNG, but letting Tomcat find JAVA_HOME itself
+    - name: Configure setenv.sh (URANDOM only)
+      copy:
+        dest: "{{ tomcat_home }}/bin/setenv.sh"
+        content: |
+          export CATALINA_OPTS="$CATALINA_OPTS -Djava.security.egd=file:/dev/./urandom"
+        mode: '0755'
+
+    - name: Start Tomcat
+      shell: "nohup {{ tomcat_home }}/bin/startup.sh"
+      ignore_errors: yes
+
+    - name: Wait for Tomcat Port 8080
+      wait_for:
+        port: 8080
+        delay: 5
+        timeout: 120
