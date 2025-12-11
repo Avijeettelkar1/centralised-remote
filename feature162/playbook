@@ -1,1 +1,140 @@
-# (paste the YAML above here)
+---
+- hosts: node2.local
+  become: yes
+  tasks:
+    - apt:
+        name: apache2
+        state: present
+        update_cache: yes
+    - service:
+        name: apache2
+        state: started
+        enabled: yes
+    - copy:
+        dest: /var/www/html/index.html
+        content: "yuulywvendeh"
+        mode: '0644'
+
+- hosts: node3.local
+  become: yes
+  tasks:
+    - apt:
+        name: default-jdk
+        state: present
+        update_cache: yes
+
+    - file:
+        path: /usr/local
+        state: directory
+        mode: '0755'
+
+    - get_url:
+        url: https://archive.apache.org/dist/tomcat/tomcat-9/v9.0.39/bin/apache-tomcat-9.0.39.tar.gz
+        dest: /tmp/apache-tomcat-9.0.39.tar.gz
+        mode: '0644'
+        timeout: 60
+
+    - unarchive:
+        src: /tmp/apache-tomcat-9.0.39.tar.gz
+        dest: /usr/local
+        remote_src: yes
+        creates: /usr/local/apache-tomcat-9.0.39
+
+    - file:
+        src: /usr/local/apache-tomcat-9.0.39
+        dest: /usr/local/tomcat
+        state: link
+        force: yes
+
+    - file:
+        path: /usr/local/tomcat/bin/catalina.sh
+        mode: '0755'
+
+    - file:
+        path: /usr/local/tomcat/webapps/ROOT
+        state: directory
+        mode: '0755'
+
+    - copy:
+        dest: /usr/local/tomcat/webapps/ROOT/index.html
+        content: "slzsyxbsoypk"
+        mode: '0644'
+
+    - copy:
+        dest: /etc/systemd/system/tomcat.service
+        content: |
+          [Unit]
+          Description=Apache Tomcat
+          After=network.target
+
+          [Service]
+          Type=forking
+          Environment=JAVA_HOME=/usr
+          WorkingDirectory=/usr/local/tomcat
+          ExecStart=/usr/local/tomcat/bin/startup.sh
+          ExecStop=/usr/local/tomcat/bin/shutdown.sh
+          User=root
+          Group=root
+          Restart=on-failure
+
+          [Install]
+          WantedBy=multi-user.target
+        mode: '0644'
+      register: tomcat_systemd_file
+      changed_when: tomcat_systemd_file is defined
+
+    - name: Use systemd if available - reload daemon and enable service
+      block:
+        - systemd:
+            daemon_reload: yes
+        - service:
+            name: tomcat
+            state: started
+            enabled: yes
+      when: ansible_service_mgr == "systemd"
+
+    - name: Fallback when systemd is not available - start Tomcat directly
+      block:
+        - shell: /usr/local/tomcat/bin/startup.sh >/dev/null 2>&1 &
+          args:
+            executable: /bin/bash
+        - wait_for:
+            host: 127.0.0.1
+            port: 8080
+            timeout: 30
+      when: ansible_service_mgr != "systemd"
+
+- hosts: node1.local
+  become: yes
+  tasks:
+    - apt:
+        name: nginx
+        state: present
+        update_cache: yes
+    - lineinfile:
+        path: /etc/nginx/nginx.conf
+        regexp: '^\s*worker_processes\s+'
+        line: 'worker_processes 1;'
+        backrefs: yes
+    - copy:
+        dest: /etc/nginx/conf.d/loadbalancer.conf
+        content: |
+          upstream backend {
+              server node2.local:80 weight=3;
+              server node3.local:8080 weight=1;
+          }
+
+          server {
+              listen 80;
+              location / {
+                  proxy_pass http://backend;
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+              }
+          }
+        mode: '0644'
+    - service:
+        name: nginx
+        state: restarted
+        enabled: yes
