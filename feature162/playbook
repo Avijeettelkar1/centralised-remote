@@ -28,11 +28,9 @@
 - hosts: node3.local
   become: yes
   tasks:
-    - name: Install Java and Entropy Generator
+    - name: Install Java
       apt:
-        name: 
-          - default-jdk
-          - haveged  # CRITICAL: Fixes Tomcat startup hangs
+        name: default-jdk
         state: present
         update_cache: yes
 
@@ -48,19 +46,25 @@
         content: "slzsyxbsoypk"
         dest: /usr/local/apache-tomcat-9.0.39/webapps/ROOT/index.html
 
+    # FIX: Create setenv.sh. This forces Tomcat to use /dev/urandom
+    - name: Create Tomcat Configuration File (setenv.sh)
+      copy:
+        dest: /usr/local/apache-tomcat-9.0.39/bin/setenv.sh
+        mode: '0755'
+        content: |
+          export JAVA_HOME=/usr/lib/jvm/default-java
+          export CATALINA_OPTS="$CATALINA_OPTS -Djava.security.egd=file:/dev/./urandom"
+
     - name: Make Scripts Executable
       shell: chmod +x /usr/local/apache-tomcat-9.0.39/bin/*.sh
 
-    - name: Start Tomcat (Robust Config)
+    - name: Start Tomcat
       shell: /usr/local/apache-tomcat-9.0.39/bin/startup.sh
-      environment:
-        JAVA_HOME: "/usr/lib/jvm/default-java"
-        CATALINA_OPTS: "-Djava.security.egd=file:/dev/./urandom"
 
     - name: Wait for Tomcat Port 8080
       wait_for:
         port: 8080
-        delay: 10
+        delay: 5
         timeout: 120
 
 # ----------------------------------------
