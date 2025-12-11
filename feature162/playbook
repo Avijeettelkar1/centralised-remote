@@ -2,81 +2,100 @@
 - hosts: node2.local
   become: yes
   tasks:
-    - name: Install Apache2
-      apt:
+    - apt:
         name: apache2
-        state: latest
+        state: present
         update_cache: yes
-
-    - name: Set Homepage Content
-      copy:
-        content: "yuulywvendeh"
-        dest: /var/www/html/index.html
-        mode: '0644'
-
-    - name: Start Apache2
-      service:
+    - service:
         name: apache2
         state: started
         enabled: yes
+    - copy:
+        dest: /var/www/html/index.html
+        content: "yuulywvendeh"
+        mode: '0644'
 
 - hosts: node3.local
   become: yes
   tasks:
-    - name: Install Default JDK
-      apt:
+    - apt:
         name: default-jdk
         state: present
         update_cache: yes
-
-    - name: Download and Install Tomcat 9.0.39
-      unarchive:
-        src: https://archive.apache.org/dist/tomcat/tomcat-9/v9.0.39/bin/apache-tomcat-9.0.39.tar.gz
+    - file:
+        path: /usr/local
+        state: directory
+        mode: '0755'
+    - get_url:
+        url: https://archive.apache.org/dist/tomcat/tomcat-9/v9.0.39/bin/apache-tomcat-9.0.39.tar.gz
+        dest: /tmp/apache-tomcat-9.0.39.tar.gz
+        mode: '0644'
+        timeout: 60
+    - unarchive:
+        src: /tmp/apache-tomcat-9.0.39.tar.gz
         dest: /usr/local
         remote_src: yes
         creates: /usr/local/apache-tomcat-9.0.39
-
-    - name: Set Homepage Content
-      copy:
+    - file:
+        src: /usr/local/apache-tomcat-9.0.39
+        dest: /usr/local/tomcat
+        state: link
+        force: yes
+    - file:
+        path: /usr/local/tomcat/bin/catalina.sh
+        mode: '0755'
+    - file:
+        path: /usr/local/tomcat/webapps/ROOT
+        state: directory
+        mode: '0755'
+    - copy:
+        dest: /usr/local/tomcat/webapps/ROOT/index.html
         content: "slzsyxbsoypk"
-        dest: /usr/local/apache-tomcat-9.0.39/webapps/ROOT/index.html
         mode: '0644'
+    - copy:
+        dest: /etc/systemd/system/tomcat.service
+        content: |
+          [Unit]
+          Description=Apache Tomcat
+          After=network.target
 
-    - name: Make Tomcat binaries executable
-      shell: chmod +x /usr/local/apache-tomcat-9.0.39/bin/*.sh
+          [Service]
+          Type=forking
+          Environment=JAVA_HOME=/usr
+          WorkingDirectory=/usr/local/tomcat
+          ExecStart=/usr/local/tomcat/bin/startup.sh
+          ExecStop=/usr/local/tomcat/bin/shutdown.sh
+          User=root
+          Group=root
+          Restart=on-failure
 
-    - name: Start Tomcat with Entropy Fix
-      shell: /usr/local/apache-tomcat-9.0.39/bin/startup.sh
-      environment:
-        CATALINA_OPTS: "-Djava.security.egd=file:/dev/./urandom"
-
-    - name: Wait for Tomcat to start
-      wait_for:
-        port: 8080
-        delay: 5
-        timeout: 60
+          [Install]
+          WantedBy=multi-user.target
+        mode: '0644'
+    - systemd:
+        daemon_reload: yes
+    - service:
+        name: tomcat
+        state: started
+        enabled: yes
 
 - hosts: node1.local
   become: yes
   tasks:
-    - name: Install Nginx
-      apt:
+    - apt:
         name: nginx
-        state: latest
+        state: present
         update_cache: yes
-
-    - name: Set Worker Processes to 1
-      lineinfile:
+    - lineinfile:
         path: /etc/nginx/nginx.conf
-        regexp: '^worker_processes'
+        regexp: '^\s*worker_processes\s+'
         line: 'worker_processes 1;'
-
-    - name: Configure Load Balancer
-      copy:
-        dest: /etc/nginx/sites-available/default
+        backrefs: yes
+    - copy:
+        dest: /etc/nginx/conf.d/loadbalancer.conf
         content: |
           upstream backend {
-              server node2.local weight=3;
+              server node2.local:80 weight=3;
               server node3.local:8080 weight=1;
           }
 
@@ -85,10 +104,12 @@
               location / {
                   proxy_pass http://backend;
                   proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
               }
           }
-
-    - name: Restart Nginx
-      service:
+        mode: '0644'
+    - service:
         name: nginx
         state: restarted
+        enabled: yes
