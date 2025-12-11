@@ -1,0 +1,255 @@
+---
+# playbook - local test version
+# We'll run Apache, Tomcat and Nginx on the same machine but use different ports:
+# - Apache will listen on 8081 (acts as "node2")
+# - Tomcat will use its default 8080 (acts as "node3")
+# - Nginx will listen on 8082 and proxy to Apache(8081) and Tomcat(8080)
+# Nginx upstream weights: Apache=3, Tomcat=1
+# We'll also set nginx worker_processes to 1.
+
+# -------------------------
+# Play 1: Nginx (node1.local)
+# -------------------------
+- name: Install and configure Nginx load balancer on node1
+  hosts: node1.local
+  become: yes
+  tasks:
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install nginx
+      apt:
+        name: nginx
+        state: present
+
+    - name: Ensure nginx is enabled and started
+      service:
+        name: nginx
+        state: started
+        enabled: yes
+
+    - name: Ensure worker_processes is set to 1 in nginx.conf
+      replace:
+        path: /etc/nginx/nginx.conf
+        regexp: '^\s*worker_processes\s+\d+;'
+        replace: '    worker_processes 1;'
+      notify: reload nginx
+
+    - name: Write load-balancer config (listen 8082)
+      copy:
+        dest: /etc/nginx/conf.d/load_balancer_backend.conf
+        content: |
+          upstream backend {
+              # Apache (node2) weight 3, Tomcat (node3) weight 1
+              server 127.0.0.1:8081 weight=3;
+              server 127.0.0.1:8080 weight=1;
+          }
+
+          server {
+              listen 8082 default_server;
+              listen [::]:8082 default_server;
+              server_name _;
+
+              location / {
+                  proxy_pass http://backend;
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto $scheme;
+              }
+          }
+      notify: reload nginx
+
+  handlers:
+    - name: reload nginx
+      service:
+        name: nginx
+        state: reloaded
+
+# -------------------------
+# Play 2: Apache2 (node2.local)
+# -------------------------
+- name: Install Apache2 and configure homepage on node2
+  hosts: node2.local
+  become: yes
+  tasks:
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install apache2
+      apt:
+        name: apache2
+        state: latest
+
+    - name: Ensure apache2 is enabled and started
+      service:
+        name: apache2
+        state: started
+        enabled: yes
+
+    - name: Change Apache listen port to 8081 (ports.conf)
+      lineinfile:
+        path: /etc/apache2/ports.conf
+        regexp: '^Listen'
+        line: 'Listen 8081'
+        create: yes
+      notify: restart apache
+
+    - name: Update default site to listen on 8081
+      replace:
+        path: /etc/apache2/sites-available/000-default.conf
+        regexp: '^\s*<VirtualHost \*:.*>'
+        replace: '<VirtualHost *:8081>'
+      notify: restart apache
+
+    - name: Place Apache homepage with required marker string
+      copy:
+        dest: /var/www/html/index.html
+        content: |
+          <!doctype html>
+          <html>
+            <head><meta charset="utf-8"><title>Apache node</title></head>
+            <body>
+              <h1>Apache webserver</h1>
+              <p>Unique marker: yuulywvendeh</p>
+            </body>
+          </html>
+        owner: www-data
+        group: www-data
+        mode: '0644'
+
+  handlers:
+    - name: restart apache
+      service:
+        name: apache2
+        state: restarted
+
+# -------------------------
+# Play 3: Tomcat 9.0.39 (node3.local)
+# -------------------------
+- name: Install Tomcat 9.0.39 on node3
+  hosts: node3.local
+  become: yes
+  vars:
+    tomcat_version: "9.0.39"
+    tomcat_install_dir: /usr/local/apache-tomcat-9.0.39
+    tomcat_archive: "apache-tomcat-9.0.39.tar.gz"
+    tomcat_url: "https://archive.apache.org/dist/tomcat/tomcat-9/v9.0.39/bin/apache-tomcat-9.0.39.tar.gz"
+    tomcat_user: tomcat
+    tomcat_group: tomcat
+  tasks:
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install Java runtime (required by Tomcat)
+      apt:
+        name: openjdk-11-jre-headless
+        state: present
+
+    - name: Create tomcat group
+      group:
+        name: "{{ tomcat_group }}"
+        state: present
+        system: yes
+
+    - name: Create tomcat user
+      user:
+        name: "{{ tomcat_user }}"
+        group: "{{ tomcat_group }}"
+        home: "{{ tomcat_install_dir }}"
+        shell: /bin/false
+        system: yes
+        create_home: no
+
+    - name: Download Tomcat archive
+      get_url:
+        url: "{{ tomcat_url }}"
+        dest: "/tmp/{{ tomcat_archive }}"
+        mode: '0644'
+        force: yes
+
+    - name: Remove existing tomcat dir if present (safe replace)
+      file:
+        path: "{{ tomcat_install_dir }}"
+        state: absent
+
+    - name: Extract Tomcat archive to /usr/local
+      unarchive:
+        src: "/tmp/{{ tomcat_archive }}"
+        dest: /usr/local
+        remote_src: yes
+        creates: "{{ tomcat_install_dir }}"
+
+    - name: Ensure symlink /usr/local/tomcat -> actual install
+      file:
+        src: "{{ tomcat_install_dir }}"
+        dest: /usr/local/tomcat
+        state: link
+        force: yes
+
+    - name: Fix ownership for Tomcat directories
+      file:
+        path: "{{ item }}"
+        owner: "{{ tomcat_user }}"
+        group: "{{ tomcat_group }}"
+        recurse: yes
+      loop:
+        - "{{ tomcat_install_dir }}"
+        - /usr/local/tomcat
+
+    - name: Place Tomcat homepage with required marker string
+      copy:
+        dest: /usr/local/tomcat/webapps/ROOT/index.html
+        content: |
+          <!doctype html>
+          <html>
+            <head><meta charset="utf-8"><title>Tomcat node</title></head>
+            <body>
+              <h1>Tomcat webserver</h1>
+              <p>Unique marker: slzsyxbsoypk</p>
+            </body>
+          </html>
+        owner: "{{ tomcat_user }}"
+        group: "{{ tomcat_group }}"
+        mode: '0644'
+
+    - name: Create simple systemd unit for Tomcat (start/stop using startup.sh)
+      copy:
+        dest: /etc/systemd/system/tomcat.service
+        content: |
+          [Unit]
+          Description=Apache Tomcat 9 (local test)
+          After=network.target
+
+          [Service]
+          Type=forking
+          User={{ tomcat_user }}
+          Group={{ tomcat_group }}
+          Environment=CATALINA_PID=/usr/local/tomcat/temp/tomcat.pid
+          Environment=CATALINA_HOME=/usr/local/tomcat
+          Environment=CATALINA_BASE=/usr/local/tomcat
+          ExecStart=/usr/local/tomcat/bin/startup.sh
+          ExecStop=/usr/local/tomcat/bin/shutdown.sh
+          Restart=on-failure
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: daemon-reload-and-start-tomcat
+
+  handlers:
+    - name: daemon-reload-and-start-tomcat
+      block:
+        - name: Reload systemd daemon
+          command: systemctl daemon-reload
+
+        - name: Enable and start tomcat
+          service:
+            name: tomcat
+            enabled: yes
+            state: started

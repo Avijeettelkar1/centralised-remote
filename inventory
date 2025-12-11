@@ -1,0 +1,9 @@
+[balancer]
+node1.local ansible_connection=local
+
+[web]
+node2.local ansible_connection=local
+node3.local ansible_connection=local
+
+[all:vars]
+ansible_user=root
