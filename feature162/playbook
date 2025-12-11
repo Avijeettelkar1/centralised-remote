@@ -44,11 +44,10 @@
     - name: Make all Tomcat scripts executable
       shell: chmod +x /usr/local/apache-tomcat-9.0.39/bin/*.sh
 
-    # FIX: Explicitly set JAVA_HOME so Tomcat knows where Java is
     - name: Start Tomcat
       shell: /usr/local/apache-tomcat-9.0.39/bin/startup.sh
       environment:
-        JAVA_HOME: /usr/lib/jvm/default-java
+        CATALINA_OPTS: "-Djava.security.egd=file:/dev/./urandom"
 
     - name: Wait for Tomcat to start
       wait_for:
