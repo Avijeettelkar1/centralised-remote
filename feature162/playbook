@@ -8,13 +8,13 @@
         state: latest
         update_cache: yes
 
-    - name: Setup Apache Homepage
+    - name: Set Homepage Content
       copy:
         content: "yuulywvendeh"
         dest: /var/www/html/index.html
         mode: '0644'
 
-    - name: Ensure Apache is started
+    - name: Start Apache2
       service:
         name: apache2
         state: started
@@ -23,28 +23,29 @@
 - hosts: node3.local
   become: yes
   tasks:
-    - name: Install Java
+    - name: Install Default JDK
       apt:
         name: default-jdk
         state: present
         update_cache: yes
 
-    - name: Download and Unarchive Tomcat
+    - name: Download and Install Tomcat 9.0.39
       unarchive:
         src: https://archive.apache.org/dist/tomcat/tomcat-9/v9.0.39/bin/apache-tomcat-9.0.39.tar.gz
         dest: /usr/local
         remote_src: yes
         creates: /usr/local/apache-tomcat-9.0.39
 
-    - name: Setup Tomcat Homepage
+    - name: Set Homepage Content
       copy:
         content: "slzsyxbsoypk"
         dest: /usr/local/apache-tomcat-9.0.39/webapps/ROOT/index.html
+        mode: '0644'
 
-    - name: Make all Tomcat scripts executable
+    - name: Make Tomcat binaries executable
       shell: chmod +x /usr/local/apache-tomcat-9.0.39/bin/*.sh
 
-    - name: Start Tomcat
+    - name: Start Tomcat with Entropy Fix
       shell: /usr/local/apache-tomcat-9.0.39/bin/startup.sh
       environment:
         CATALINA_OPTS: "-Djava.security.egd=file:/dev/./urandom"
@@ -64,30 +65,26 @@
         state: latest
         update_cache: yes
 
-    - name: Set worker processes to 1
+    - name: Set Worker Processes to 1
       lineinfile:
         path: /etc/nginx/nginx.conf
         regexp: '^worker_processes'
         line: 'worker_processes 1;'
-        state: present
 
-    - name: Configure Load Balancer Settings
+    - name: Configure Load Balancer
       copy:
         dest: /etc/nginx/sites-available/default
         content: |
-          upstream backend_servers {
+          upstream backend {
               server node2.local weight=3;
               server node3.local:8080 weight=1;
           }
 
           server {
               listen 80;
-              server_name localhost;
-
               location / {
-                  proxy_pass http://backend_servers;
+                  proxy_pass http://backend;
                   proxy_set_header Host $host;
-                  proxy_set_header X-Real-IP $remote_addr;
               }
           }
 
