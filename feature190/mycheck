@@ -27,5 +27,9 @@ if docker exec $CONTAINER_ID grep -q "$SECRET" /var/log/$LOG_FILE; then
     exit 0
 else
     echo "FAILURE: Log message did not arrive."
+    echo "DEBUG: Checking if log file exists..."
+    docker exec $CONTAINER_ID ls -l /var/log/$LOG_FILE || echo "Log file not found"
+    echo "DEBUG: Dumping syslog content:"
+    docker exec $CONTAINER_ID tail -n 20 /var/log/syslog
     exit 1
 fi
