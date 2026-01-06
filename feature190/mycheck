@@ -1,8 +1,7 @@
 #!/bin/bash
 set -x
 # --- Variation Variables ---
-# Load configuration
-source $(dirname "$0")/config.env
+LOG_FILE="presentation_success.log"
 SECRET="AUTH_TOKEN_$(date +%s)"
 
 # 1. Send a specific log message from the client
