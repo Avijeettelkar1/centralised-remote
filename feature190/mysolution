@@ -1,7 +1,7 @@
 #!/bin/bash
 set -x
-PORT=20514
-LOG_FILE="audit_secure.log"
+PORT=10514
+LOG_FILE="audit_auth.log"
 SERVER_IP="detached-server"
 # Find the container ID for the service
 echo "DEBUG: PATH=$PATH"
@@ -19,7 +19,8 @@ fi
 
 # 1. Configure the Detached Server (The Collector)
 docker exec $CONTAINER_ID bash -c "
-  apt-get update && apt-get install -y --fix-missing rsyslog
+  apt-get update -y
+  apt-get install -y rsyslog
   sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
   sed -i 's/#module(load=\"imudp\")/module(load=\"imudp\")/' /etc/rsyslog.conf
   sed -i 's/#input(type=\"imudp\" port=\"514\")/input(type=\"imudp\" port=\"$PORT\")/' /etc/rsyslog.conf
