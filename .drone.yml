@@ -1,36 +1,25 @@
 kind: pipeline
 type: docker
-name: default
-  # Note: Use as long as the 'certificate has expired' error
-  #       occurs. Also use it if the error suddenly happens during
-  #       productive use after problem free operations
-clone:
-  skip_verify: true
-
+name: feature190
 
 steps:
+  - name: execute-capstone
+    image: ubuntu:24.04
+    volumes:
+      - name: docker_sock
+        path: /var/run/docker.sock
+    commands:
+      - ./feature190/mysolution
+      - ./feature190/mycheck
 
-- name: example - start changing here
-  image: ubuntu:22.04
-  commands:
-  - echo 'this is your starting point and the files cloned to it'
-  - echo '- - - - - - - - - - - - - - - - - - - - - - - - - - - '
-  - echo ''
-  - echo ${DRONE_GIT_HTTP_URL}
-  - echo ${DRONE_BRANCH}
-  - pwd
-  - ls
-  - ls ./${DRONE_BRANCH}
+services:
+  - name: detached-server
+    image: ubuntu:24.04
+    commands:
+      - apt-get update && apt-get install -y rsyslog
+      - rsyslogd -n
 
-- name: check if all files are in place
-  image: ubuntu:22.04
-  commands:
-    - test -f ./${DRONE_BRANCH}/myexercise.md
-    - test -f ./${DRONE_BRANCH}/myexercise.var.md
-    - test -f ./${DRONE_BRANCH}/mydocs.md
-    - test -f ./${DRONE_BRANCH}/mysolution
-    - test -f ./${DRONE_BRANCH}/mycheck
-
-trigger:
-  branch:
-  - feature*
+volumes:
+  - name: docker_sock
+    host:
+      path: /var/run/docker.sock

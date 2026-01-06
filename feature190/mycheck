@@ -1,0 +1,17 @@
+#!/bin/bash
+# --- Variation Variables ---
+LOG_FILE="remote_auth.log"
+SECRET="AUTH_TOKEN_$(date +%s)"
+
+# 1. Send a specific log message from the client
+logger -p auth.info "Verification: $SECRET"
+
+# 2. Check the server to see if the message arrived
+sleep 3
+if docker exec detached-server grep -q "$SECRET" /var/log/$LOG_FILE; then
+    echo "SUCCESS: Log message verified on remote server."
+    exit 0
+else
+    echo "FAILURE: Log message did not arrive."
+    exit 1
+fi

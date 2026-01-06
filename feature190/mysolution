@@ -1,0 +1,20 @@
+#!/bin/bash
+# --- Variation Variables ---
+PORT=10514
+LOG_FILE="remote_auth.log"
+SERVER_IP="detached-server"
+
+# 1. Configure the Detached Server (The Collector)
+# We use docker exec to reach the service container defined in drone
+docker exec detached-server bash -c "
+  apt-get update && apt-get install -y rsyslog
+  sed -i 's/#module(load=\"imudp\")/module(load=\"imudp\")/' /etc/rsyslog.conf
+  sed -i 's/#input(type=\"imudp\" port=\"514\")/input(type=\"imudp\" port=\"$PORT\")/' /etc/rsyslog.conf
+  echo \"if \$msg contains 'Verification' then /var/log/$LOG_FILE\" > /etc/rsyslog.d/99-test.conf
+  service rsyslog restart
+"
+
+# 2. Configure the local container (The Client/Sender)
+apt-get update && apt-get install -y rsyslog
+echo "auth.* @$SERVER_IP:$PORT" > /etc/rsyslog.d/60-remote.conf
+service rsyslog restart
