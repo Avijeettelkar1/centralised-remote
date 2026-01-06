@@ -1,7 +1,7 @@
 #!/bin/bash
 set -x
-PORT=10514
-LOG_FILE="remote_auth.log"
+PORT=20514
+LOG_FILE="audit_secure.log"
 SERVER_IP="detached-server"
 # Find the container ID for the service
 echo "DEBUG: PATH=$PATH"
