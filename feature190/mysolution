@@ -1,11 +1,24 @@
 #!/bin/bash
+set -x
 PORT=10514
 LOG_FILE="remote_auth.log"
 SERVER_IP="detached-server"
+# Find the container ID for the service
+echo "DEBUG: PATH=$PATH"
+which docker || echo "DEBUG: docker not found in PATH"
+DOCKER_CMD=$(which docker || echo "docker")
+CONTAINER_ID=$($DOCKER_CMD ps -q -f name=detached-server | head -n 1)
+
+if [ -z "$CONTAINER_ID" ]; then
+    echo "Error: Could not find container for detached-server"
+    docker ps
+    exit 1
+fi
 
 # 1. Configure the Detached Server (The Collector)
-docker exec detached-server bash -c "
+docker exec $CONTAINER_ID bash -c "
   apt-get update && apt-get install -y rsyslog
+  sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
   sed -i 's/#module(load=\"imudp\")/module(load=\"imudp\")/' /etc/rsyslog.conf
   sed -i 's/#input(type=\"imudp\" port=\"514\")/input(type=\"imudp\" port=\"$PORT\")/' /etc/rsyslog.conf
   echo \"if \$msg contains 'Verification' then /var/log/$LOG_FILE\" > /etc/rsyslog.d/99-test.conf
@@ -14,7 +27,8 @@ docker exec detached-server bash -c "
 "
 
 # 2. Configure the local container (The Client/Sender)
-apt-get update && apt-get install -y rsyslog
+# rsyslog is installed in .drone.yml
+sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
 echo "auth.* @$SERVER_IP:$PORT" > /etc/rsyslog.d/60-remote.conf
 pkill rsyslogd || true
 rsyslogd

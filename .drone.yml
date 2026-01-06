@@ -10,6 +10,7 @@ steps:
         path: /var/run/docker.sock
     commands:
       # Grant execution permissions explicitly in the pipeline
+      - apt-get update && apt-get install -y docker.io rsyslog
       - chmod +x feature190/mysolution
       - chmod +x feature190/mycheck
       - ./feature190/mysolution

@@ -1,4 +1,5 @@
 #!/bin/bash
+set -x
 # --- Variation Variables ---
 LOG_FILE="remote_auth.log"
 SECRET="AUTH_TOKEN_$(date +%s)"
@@ -8,7 +9,13 @@ logger -p auth.info "Verification: $SECRET"
 
 # 2. Check the server to see if the message arrived
 sleep 3
-if docker exec detached-server grep -q "$SECRET" /var/log/$LOG_FILE; then
+# Find the container ID for the service
+echo "DEBUG: PATH=$PATH"
+which docker || echo "DEBUG: docker not found in PATH"
+DOCKER_CMD=$(which docker || echo "docker")
+CONTAINER_ID=$($DOCKER_CMD ps -q -f name=detached-server | head -n 1)
+
+if docker exec $CONTAINER_ID grep -q "$SECRET" /var/log/$LOG_FILE; then
     echo "SUCCESS: Log message verified on remote server."
     exit 0
 else
