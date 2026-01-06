@@ -18,11 +18,12 @@ if [ -z "$CONTAINER_ID" ]; then
 fi
 
 # 1. Configure the Detached Server (The Collector)
+docker exec $CONTAINER_ID bash -c "
   apt-get update && apt-get install -y rsyslog
   sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
   sed -i 's/#module(load=\"imudp\")/module(load=\"imudp\")/' /etc/rsyslog.conf
   sed -i 's/#input(type=\"imudp\" port=\"514\")/input(type=\"imudp\" port=\"$PORT\")/' /etc/rsyslog.conf
-  echo ':msg, contains, "Verification" /var/log/'$LOG_FILE > /etc/rsyslog.d/99-test.conf
+  echo \":msg, contains, \\\"Verification\\\" /var/log/$LOG_FILE\" > /etc/rsyslog.d/99-test.conf
   pkill rsyslogd || true
   rsyslogd
 "
