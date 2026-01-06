@@ -19,8 +19,8 @@ fi
 
 # 1. Configure the Detached Server (The Collector)
 docker exec $CONTAINER_ID bash -c "
-  apt-get update -y
-  apt-get install -y rsyslog
+  apt-get clean && apt-get update -y
+  apt-get install -y --fix-missing rsyslog
   sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
   sed -i 's/#module(load=\"imudp\")/module(load=\"imudp\")/' /etc/rsyslog.conf
   sed -i 's/#input(type=\"imudp\" port=\"514\")/input(type=\"imudp\" port=\"$PORT\")/' /etc/rsyslog.conf
