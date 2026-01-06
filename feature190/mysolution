@@ -1,8 +1,8 @@
 #!/bin/bash
 set -x
 # Trigger build
-PORT=10514
-LOG_FILE="audit_secure.log"
+# Load configuration
+source $(dirname "$0")/config.env
 SERVER_IP="detached-server"
 # Find the container ID for the service
 echo "DEBUG: PATH=$PATH"

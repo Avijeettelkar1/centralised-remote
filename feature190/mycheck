@@ -1,7 +1,8 @@
 #!/bin/bash
 set -x
 # --- Variation Variables ---
-LOG_FILE="demo_live.log"
+# Load configuration
+source $(dirname "$0")/config.env
 SECRET="AUTH_TOKEN_$(date +%s)"
 
 # 1. Send a specific log message from the client
