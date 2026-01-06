@@ -9,6 +9,9 @@ steps:
       - name: docker_sock
         path: /var/run/docker.sock
     commands:
+      # Grant execution permissions explicitly in the pipeline
+      - chmod +x feature190/mysolution
+      - chmod +x feature190/mycheck
       - ./feature190/mysolution
       - ./feature190/mycheck
 
@@ -16,8 +19,8 @@ services:
   - name: detached-server
     image: ubuntu:24.04
     commands:
-      - apt-get update && apt-get install -y rsyslog
-      - rsyslogd -n
+      # Keeps the container running for the main pipeline to connect
+      - sleep infinity
 
 volumes:
   - name: docker_sock
