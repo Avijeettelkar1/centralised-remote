@@ -7,11 +7,13 @@ SERVER_IP="detached-server"
 echo "DEBUG: PATH=$PATH"
 which docker || echo "DEBUG: docker not found in PATH"
 DOCKER_CMD=$(which docker || echo "docker")
-CONTAINER_ID=$($DOCKER_CMD ps -q -f name=detached-server | head -n 1)
+# Try finding by label
+CONTAINER_ID=$($DOCKER_CMD ps -q --filter "label=io.drone.step.name=detached-server" | head -n 1)
 
 if [ -z "$CONTAINER_ID" ]; then
+    echo "DEBUG: Could not find by label io.drone.step.name=detached-server. Listing all containers:"
+    $DOCKER_CMD ps --format "table {{.ID}}\t{{.Names}}\t{{.Labels}}"
     echo "Error: Could not find container for detached-server"
-    docker ps
     exit 1
 fi
 
