@@ -25,14 +25,7 @@ services:
       - name: shared_logs
         path: /var/log
     commands:
-      - apt-get update -y && apt-get install -y rsyslog
-      - echo "module(load=\"imudp\")" > /etc/rsyslog.conf
-      - echo "input(type=\"imudp\" port=\"514\")" >> /etc/rsyslog.conf
-      - echo "module(load=\"imtcp\")" >> /etc/rsyslog.conf
-      - echo "input(type=\"imtcp\" port=\"514\")" >> /etc/rsyslog.conf
-      - echo "\$FileCreateMode 0644" >> /etc/rsyslog.conf
-      - echo "*.* /var/log/syslog" >> /etc/rsyslog.conf
-      - rsyslogd -n
+      - sleep infinity
 
 volumes:
   - name: docker_sock
