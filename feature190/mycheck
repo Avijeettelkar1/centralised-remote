@@ -1,33 +1,47 @@
 #!/bin/bash
 
-# Verification Script
-# Checks if a log message sent from this client appears on the detached-server.
-# Uses docker exec to checks logs directly on the server (no shared volume).
-
 TEST_TAG="MyAppCheck"
 TEST_MSG="LogCheck-$(date +%s)-$RANDOM"
-# This matches the LOG_FILE variable in mysolution
-LOG_FILE="/var/log/remote_auth.log" 
-SERVER_CONTAINER="detached-server"
+LOG_FILE="/var/log/remote_auth.log"
+SERVER_HOSTNAME="detached-server"
+
+# Helper to find container ID
+get_container_id() {
+    local host=$1
+    local ip
+    ip=$(getent hosts "$host" | awk '{ print $1 }' | head -n 1)
+    if [ -z "$ip" ]; then return 1; fi
+    for id in $(docker ps -q); do
+        if docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id" | grep -q "^$ip$"; then
+            echo "$id"
+            return 0
+        fi
+    done
+    return 1
+}
+
+SERVER_ID=$(get_container_id "$SERVER_HOSTNAME")
+
+if [ -z "$SERVER_ID" ]; then
+    echo "[mycheck] ERROR: Could not find container for $SERVER_HOSTNAME"
+    exit 1
+fi
 
 echo "[mycheck] Sending test message: '$TEST_MSG' with tag '$TEST_TAG'"
-
-# Generate log locally
 logger -t "$TEST_TAG" "$TEST_MSG"
 
 echo "[mycheck] Waiting 3 seconds for log propagation..."
 sleep 3
 
-echo "[mycheck] Auditing server log file '$LOG_FILE' via docker exec..."
+echo "[mycheck] Auditing server log file '$LOG_FILE' on container $SERVER_ID..."
 
-# Verify by executing grep inside the server container
-if docker exec "$SERVER_CONTAINER" grep -q "$TEST_MSG" "$LOG_FILE"; then
+if docker exec "$SERVER_ID" grep -q "$TEST_MSG" "$LOG_FILE"; then
     echo "[mycheck] SUCCESS: Found test message in server logs."
     exit 0
 else
     echo "[mycheck] FAILURE: Test message not found in server logs."
     echo "--- Last 5 lines of server log file ---"
-    docker exec "$SERVER_CONTAINER" tail -n 5 "$LOG_FILE" || echo "(File not found or empty)"
+    docker exec "$SERVER_ID" tail -n 5 "$LOG_FILE" || echo "(File not found or empty)"
     echo "---------------------------------------"
     exit 1
 fi

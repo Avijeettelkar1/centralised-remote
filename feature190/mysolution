@@ -1,34 +1,67 @@
 #!/bin/bash
-set -x 
+set -x
 
 # Variables
 PORT="514"
 LOG_FILE="remote_auth.log"
-SERVER_IP="detached-server"
+SERVER_HOSTNAME="detached-server"
 
-echo "Step 1: Configuring Detached Server..."
-docker exec $SERVER_IP bash -c "
+# Function to find container ID by resolving hostname
+get_container_id() {
+    local host=$1
+    local ip
+    ip=$(getent hosts "$host" | awk '{ print $1 }' | head -n 1)
+    
+    if [ -z "$ip" ]; then
+        echo "Could not resolve IP for $host" >&2
+        return 1
+    fi
+
+    # Iterate over all running containers to find the match
+    for id in $(docker ps -q); do
+        # inspect network settings to find IP
+        if docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id" | grep -q "^$ip$"; then
+            echo "$id"
+            return 0
+        fi
+    done
+    return 1
+}
+
+echo "Resolving container ID for $SERVER_HOSTNAME..."
+SERVER_ID=$(get_container_id "$SERVER_HOSTNAME")
+
+if [ -z "$SERVER_ID" ]; then
+    echo "ERROR: Could not find container for hostname $SERVER_HOSTNAME"
+    echo "Debugging info:"
+    getent hosts "$SERVER_HOSTNAME"
+    docker ps
+    exit 1
+fi
+echo "Found Server Container ID: $SERVER_ID"
+
+echo "Step 1: Configuring Detached Server ($SERVER_ID)..."
+docker exec "$SERVER_ID" bash -c "
   apt-get update && apt-get install -y rsyslog
-  # Stop the daemon if it is stuck
   pkill -9 rsyslogd || true
-  # Disable kernel logging (fixes Docker crash)
   sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
-  # Enable UDP
   sed -i 's/#module(load=\"imudp\")/module(load=\"imudp\")/' /etc/rsyslog.conf
   sed -i 's/#input(type=\"imudp\" port=\"514\")/input(type=\"imudp\" port=\"$PORT\")/' /etc/rsyslog.conf
-  # Create the file and set permissions
   touch /var/log/$LOG_FILE
   chmod 666 /var/log/$LOG_FILE
-  # Add the rule
   echo '*.* /var/log/$LOG_FILE' > /etc/rsyslog.d/99-remote.conf
-  # Start daemon in background
   rsyslogd
 "
 
 echo "Step 2: Configuring Local Client..."
-apt-get update && apt-get install -y rsyslog
+# Ensure rsyslog is installed locally
+if ! command -v rsyslogd &> /dev/null; then
+    apt-get update -y && apt-get install -y rsyslog
+fi
+
 sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
-echo \"*.* @$SERVER_IP:$PORT\" > /etc/rsyslog.d/00-remote.conf
+# Use the hostname for the actual rsyslog config (rsyslog resolves names fine)
+echo "*.* @$SERVER_HOSTNAME:$PORT" > /etc/rsyslog.d/00-remote.conf
 pkill -9 rsyslogd || true
 rsyslogd
 
