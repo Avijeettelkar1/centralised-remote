@@ -1,35 +1,35 @@
 #!/bin/bash
-set -x
-# --- Variation Variables ---
-LOG_FILE="presentation_success.log"
-SECRET="AUTH_TOKEN_$(date +%s)"
 
-# 1. Send a specific log message from the client
-logger -p auth.info "Verification: $SECRET"
+# Verification Script
+# Checks if a log message sent from this client appears on the detached-server.
+# Accesses server logs via shared volume at /mnt/server_logs.
 
-# 2. Check the server to see if the message arrived
+TEST_TAG="MyAppCheck"
+TEST_MSG="LogCheck-$(date +%s)-$RANDOM"
+LOG_FILE="/mnt/server_logs/syslog"
+
+echo "[mycheck] Sending test message: '$TEST_MSG' with tag '$TEST_TAG'"
+
+# Generate log
+logger -t "$TEST_TAG" "$TEST_MSG"
+
+echo "[mycheck] Waiting 3 seconds for log propagation..."
 sleep 3
-# Find the container ID for the service
-echo "DEBUG: PATH=$PATH"
-which docker || echo "DEBUG: docker not found in PATH"
-DOCKER_CMD=$(which docker || echo "docker")
-CONTAINER_ID=$($DOCKER_CMD ps -q --filter "label=io.drone.step.name=detached-server" | head -n 1)
 
-if [ -z "$CONTAINER_ID" ]; then
-    echo "DEBUG: Could not find by label io.drone.step.name=detached-server. Listing all containers:"
-    $DOCKER_CMD ps --format "table {{.ID}}\t{{.Names}}\t{{.Labels}}"
-    echo "Error: Could not find container for detached-server"
+# Verify
+if [ ! -f "$LOG_FILE" ]; then
+    echo "[mycheck] ERROR: Log file not found at $LOG_FILE. Is the volume mounted?"
     exit 1
 fi
 
-if docker exec $CONTAINER_ID grep -q "$SECRET" /var/log/$LOG_FILE; then
-    echo "SUCCESS: Log message verified on remote server."
+echo "[mycheck] Checking content of $LOG_FILE..."
+if grep -q "$TEST_MSG" "$LOG_FILE"; then
+    echo "[mycheck] SUCCESS: Found test message in server logs."
     exit 0
 else
-    echo "FAILURE: Log message did not arrive."
-    echo "DEBUG: Checking if log file exists..."
-    docker exec $CONTAINER_ID ls -l /var/log/$LOG_FILE || echo "Log file not found"
-    echo "DEBUG: Dumping syslog content:"
-    docker exec $CONTAINER_ID tail -n 20 /var/log/syslog
+    echo "[mycheck] FAILURE: Test message not found in server logs."
+    echo "--- Last 5 lines of log file ---"
+    tail -n 5 "$LOG_FILE"
+    echo "--------------------------------"
     exit 1
 fi

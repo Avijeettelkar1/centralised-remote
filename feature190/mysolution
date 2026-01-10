@@ -1,38 +1,43 @@
 #!/bin/bash
-set -x
-# Trigger build
-PORT=10514
-LOG_FILE="presentation_success.log"
-SERVER_IP="detached-server"
-# Find the container ID for the service
-echo "DEBUG: PATH=$PATH"
-which docker || echo "DEBUG: docker not found in PATH"
-DOCKER_CMD=$(which docker || echo "docker")
-# Try finding by label
-CONTAINER_ID=$($DOCKER_CMD ps -q --filter "label=io.drone.step.name=detached-server" | head -n 1)
 
-if [ -z "$CONTAINER_ID" ]; then
-    echo "DEBUG: Could not find by label io.drone.step.name=detached-server. Listing all containers:"
-    $DOCKER_CMD ps --format "table {{.ID}}\t{{.Names}}\t{{.Labels}}"
-    echo "Error: Could not find container for detached-server"
-    exit 1
+# Variables (hardcoded for this solution instance)
+SERVER_HOST="detached-server"
+PORT="514"
+PROTOCOL="udp"
+
+echo "[mysolution] Configuring rsyslog client..."
+
+# 1. Install rsyslog if not present
+if ! command -v rsyslogd &> /dev/null; then
+    echo "[mysolution] Installing rsyslog..."
+    apt-get update -y && apt-get install -y rsyslog
 fi
 
-# 1. Configure the Detached Server (The Collector)
-docker exec $CONTAINER_ID bash -c "
-  apt-get clean && apt-get update -y
-  apt-get install -y --fix-missing rsyslog
-  sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
-  sed -i 's/#module(load=\"imudp\")/module(load=\"imudp\")/' /etc/rsyslog.conf
-  sed -i 's/#input(type=\"imudp\" port=\"514\")/input(type=\"imudp\" port=\"$PORT\")/' /etc/rsyslog.conf
-  echo \":msg, contains, \\\"Verification\\\" /var/log/$LOG_FILE\" > /etc/rsyslog.d/99-test.conf
-  pkill rsyslogd || true
-  rsyslogd
-"
+# 2. Configure forwarding
+# Syntax: 
+#   UDP: @host:port
+#   TCP: @@host:port
 
-# 2. Configure the local container (The Client/Sender)
-# rsyslog is installed in .drone.yml
-sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
-echo "auth.* @$SERVER_IP:$PORT" > /etc/rsyslog.d/60-remote.conf
-pkill rsyslogd || true
-rsyslogd
+PREFIX="@"
+if [ "$PROTOCOL" = "tcp" ]; then
+    PREFIX="@@"
+fi
+
+CONFIG_FILE="/etc/rsyslog.d/00-remote.conf"
+
+echo "[mysolution] Setting up forwarding to $SERVER_HOST:$PORT via $PROTOCOL"
+echo "*.* ${PREFIX}${SERVER_HOST}:${PORT}" > "$CONFIG_FILE"
+
+# 3. Start/Restart rsyslog
+# In a Docker container without systemd, we might need to stop the existing process or just start it if not running.
+# CAUTION: 'service rsyslog restart' might fail in minimal containers.
+if pgrep rsyslogd > /dev/null; then
+    echo "[mysolution] Restarting rsyslog..."
+    pkill rsyslogd
+    rsyslogd
+else
+    echo "[mysolution] Starting rsyslog..."
+    rsyslogd
+fi
+
+echo "[mysolution] Done."
