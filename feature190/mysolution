@@ -3,33 +3,33 @@ set -x
 
 # Variables
 PORT="514"
+PROTOCOL="udp" # Options: udp, tcp
+SERVER_HOSTNAME="detached-server" # Options: detached-server, log-aggregator
 LOG_FILE="remote_auth.log"
-SERVER_HOSTNAME="detached-server"
 
 # Function to find container ID
 get_container_id() {
     local host=$1
     
-    # Strategy 1: Direct Docker Lookup (Works locally if container is named 'detached-server')
+    # Strategy 1: Direct Docker Lookup (Named container)
     if docker inspect --format '{{.Id}}' "$host" &>/dev/null; then
         docker inspect --format '{{.Id}}' "$host"
         return 0
     fi
 
-    # Strategy 2: IP Resolution (Works in CI where container name is unpredictable but hostname resolves)
+    # Strategy 2: IP Resolution (CI environment)
     local ip
     ip=$(getent hosts "$host" | awk '{ print $1 }' | head -n 1)
     
     if [ -n "$ip" ]; then
         for id in $(docker ps -q); do
-            # trailing space ensures explicit match if multiple IPs present
+            # strict matching on IP
             if docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$id" | grep -q "$ip"; then
                 echo "$id"
                 return 0
             fi
         done
     fi
-    
     return 1
 }
 
@@ -45,15 +45,21 @@ fi
 echo "Found Server Container ID: $SERVER_ID"
 
 echo "Step 1: Configuring Detached Server ($SERVER_ID)..."
+# We use regex in sed to handle both commented (#) and uncommented lines, 
+# ensuring we can update the port multiple times dynamically.
 docker exec "$SERVER_ID" bash -c "
   apt-get update && apt-get install -y rsyslog
   pkill -9 rsyslogd || true
   rm -f /run/rsyslogd.pid
-  sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
-  sed -i 's/#module(load=\"imudp\")/module(load=\"imudp\")/' /etc/rsyslog.conf
-  sed -i 's/#input(type=\"imudp\" port=\"514\")/input(type=\"imudp\" port=\"$PORT\")/' /etc/rsyslog.conf
-  sed -i 's/#module(load=\"imtcp\")/module(load=\"imtcp\")/' /etc/rsyslog.conf
-  sed -i 's/#input(type=\"imtcp\" port=\"514\")/input(type=\"imtcp\" port=\"$PORT\")/' /etc/rsyslog.conf
+  
+  # Robustly configure UDP
+  sed -i 's/^#*module(load=\"imudp\")/module(load=\"imudp\")/' /etc/rsyslog.conf
+  sed -i 's/^#*input(type=\"imudp\" port=\"[0-9]*\")/input(type=\"imudp\" port=\"$PORT\")/' /etc/rsyslog.conf
+  
+  # Robustly configure TCP
+  sed -i 's/^#*module(load=\"imtcp\")/module(load=\"imtcp\")/' /etc/rsyslog.conf
+  sed -i 's/^#*input(type=\"imtcp\" port=\"[0-9]*\")/input(type=\"imtcp\" port=\"$PORT\")/' /etc/rsyslog.conf
+  
   touch /var/log/$LOG_FILE
   chmod 666 /var/log/$LOG_FILE
   echo '*.* /var/log/$LOG_FILE' > /etc/rsyslog.d/99-remote.conf
@@ -61,18 +67,19 @@ docker exec "$SERVER_ID" bash -c "
 "
 
 echo "Step 2: Configuring Local Client..."
-# Ensure rsyslog is installed locally
 if ! command -v rsyslogd &> /dev/null; then
     apt-get update -y && apt-get install -y rsyslog
 fi
 
+# Determine Prefix based on Protocol
+PREFIX="@"
+if [ "$PROTOCOL" == "tcp" ]; then
+    PREFIX="@@"
+fi
+
 sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
-# Use the hostname for the actual rsyslog config
-# If local (no DNS resolution for 'detached-server'), this might fail to send logs, but configuration succeeds.
-# In CI, this works perfectly. 
-# Locally, user might need to use 'localhost' if mapping ports, but for this exercise context we assume 
-# if they are running 'bash mysolution', they accept local config might point to unresolvable host unless they added it to /etc/hosts.
-echo "*.* @$SERVER_HOSTNAME:$PORT" > /etc/rsyslog.d/00-remote.conf
+echo "*.* ${PREFIX}${SERVER_HOSTNAME}:${PORT}" > /etc/rsyslog.d/00-remote.conf
+
 pkill -9 rsyslogd || true
 rm -f /run/rsyslogd.pid
 rsyslogd
