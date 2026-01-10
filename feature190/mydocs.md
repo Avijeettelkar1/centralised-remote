@@ -64,4 +64,4 @@ This exercise supports the following dynamic variations:
 ## References & Citations
 - **Rsyslog Documentation**: Used for module loading syntax (imudp/imtcp).
 - **Ubuntu 24.04 Security**: Consulted for handling syslog user permissions in minimal images.
-- **Gemini (AI Thought Partner)**: Consulted for Docker-specific rsyslog troubleshooting (disabling imklog) and creating the multi-node docker exec automation logic.
+
