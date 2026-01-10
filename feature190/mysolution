@@ -1,25 +1,35 @@
 #!/bin/bash
+set -x 
 
-SERVER_HOST="detached-server"
+# Variables
 PORT="514"
-PROTOCOL="udp"
+LOG_FILE="remote_auth.log"
+SERVER_IP="detached-server"
 
-if ! command -v rsyslogd &> /dev/null; then
-    apt-get update -y && apt-get install -y rsyslog
-fi
+echo "Step 1: Configuring Detached Server..."
+docker exec $SERVER_IP bash -c "
+  apt-get update && apt-get install -y rsyslog
+  # Stop the daemon if it is stuck
+  pkill -9 rsyslogd || true
+  # Disable kernel logging (fixes Docker crash)
+  sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
+  # Enable UDP
+  sed -i 's/#module(load=\"imudp\")/module(load=\"imudp\")/' /etc/rsyslog.conf
+  sed -i 's/#input(type=\"imudp\" port=\"514\")/input(type=\"imudp\" port=\"$PORT\")/' /etc/rsyslog.conf
+  # Create the file and set permissions
+  touch /var/log/$LOG_FILE
+  chmod 666 /var/log/$LOG_FILE
+  # Add the rule
+  echo '*.* /var/log/$LOG_FILE' > /etc/rsyslog.d/99-remote.conf
+  # Start daemon in background
+  rsyslogd
+"
 
-PREFIX="@"
-if [ "$PROTOCOL" = "tcp" ]; then
-    PREFIX="@@"
-fi
+echo "Step 2: Configuring Local Client..."
+apt-get update && apt-get install -y rsyslog
+sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
+echo \"*.* @$SERVER_IP:$PORT\" > /etc/rsyslog.d/00-remote.conf
+pkill -9 rsyslogd || true
+rsyslogd
 
-CONFIG_FILE="/etc/rsyslog.d/00-remote.conf"
-
-echo "*.* ${PREFIX}${SERVER_HOST}:${PORT}" > "$CONFIG_FILE"
-
-if pgrep rsyslogd > /dev/null; then
-    pkill rsyslogd
-    rsyslogd
-else
-    rsyslogd
-fi
+echo "DONE. Check pgrep now."

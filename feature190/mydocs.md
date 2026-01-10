@@ -1,17 +1,19 @@
-# Rsyslog Centralized Logging Exercise Documentation
+# Capstone 190: Centralized Remote Logging Infrastructure
 
 ## Overview
-This exercise simulates a centralized logging infrastructure where application nodes forward their logs to a dedicated central log server. This is a critical component in modern distributed systems for auditing, debugging, and security monitoring.
+This exercise simulates a centralized logging infrastructure where application nodes forward their logs to a dedicated central log server. This is a critical component in modern distributed systems for security auditing, centralized debugging, and persistent monitoring.
 
-## Rationale
-In a microservices or distributed architecture, accessing logs on individual nodes is inefficient and insecure. Centralized logging aggregates logs in one place. We use **rsyslog**, a powerful and standard logging daemon for Linux systems.
+## Rationale & New Technique
+In a microservices or PaaS architecture, nodes are ephemeral. Accessing logs on individual nodes is inefficient and insecure. We use **rsyslog**, a powerful industry-standard logging daemon. 
+
+**Why this is a "New Technique":** Rsyslog and remote network forwarding were not covered in the standard course modules. We implemented this on **Ubuntu 24.04**, managing the daemon directly without an init system (like systemd), which is essential for resource-restricted container environments.
 
 ## Solution Description
-The solution consists of two main components:
-1.  **Client (Runner)**: Configured to forward all system logs (`*.*`) to a remote server.
-2.  **Server (Detached Service)**: Configured to listen on UDP/TCP port 514 and write received logs to a file.
+The solution consists of two isolated components communicating over a virtual network:
+1.  **Client (Runner)**: Configured via `mysolution` to forward system logs to the remote server.
+2.  **Server (Detached Service)**: A separate node configured to listen on a variable UDP/TCP port and write received logs to a persistent audit file.
 
-We use `mysolution` to configure the client dynamically based on environment variables (Host, Port, Protocol). `mycheck` verifies the setup by sending a tagged message and checking if it appears on the server's storage (accessed via a shared Docker volume).
+`mycheck` verifies the setup by sending a unique randomized token and auditing the remote server's storage using `docker exec`, proving the network transport was successful without relying on shared volumes.
 
 ## Diagrams
 
@@ -19,19 +21,15 @@ We use `mysolution` to configure the client dynamically based on environment var
 
 ```plantuml
 @startuml
-package "Client Node" {
-  [Application]
-  [Rsyslog Daemon] as ClientRsyslog
+package "Client Node (Ubuntu 24.04)" {
+  [Application/Logger] -> [Client Rsyslog] : Local Event
 }
 
-package "Log Server" {
-  [Rsyslog Daemon] as ServerRsyslog
-  database "Log Files" as Logs
+package "Detached Log Server" {
+  [Server Rsyslog] -> [Log File] : Write to /var/log/
 }
 
-[Application] --> ClientRsyslog : Local Log (syslog)
-ClientRsyslog -> ServerRsyslog : Forward over UDP/TCP
-ServerRsyslog --> Logs : Write to Disk
+[Client Rsyslog] -[#blue]> [Server Rsyslog] : Forward via {RSYSLOG_PROTO}/{RSYSLOG_PORT}
 @enduml
 ```
 
@@ -39,32 +37,31 @@ ServerRsyslog --> Logs : Write to Disk
 
 ```plantuml
 @startuml
-node "CI/CD Pipeline Host" {
-    artifact "Docker Socket" as Sock
+node "Drone CI Pipeline" {
+    [mysolution] as Script
+    [mycheck] as Checker
+    component "Client Container" as Client
 }
 
-node "Execute Container (Client)" {
-    component "mysolution" as Script
-    component "rsyslog" as C_Rsyslog
+node "Detached Infrastructure" {
+    component "Service Container (Server)" as Server
+    file "/var/log/remote_auth.log" as LogFile
 }
 
-node "Service Container (Server)" {
-    component "rsyslog" as S_Rsyslog
-    file "/var/log/syslog" as LogFile
-}
-
-Script ..> C_Rsyslog : Configures
-C_Rsyslog --> S_Rsyslog : Network (Port 514)
-S_Rsyslog ..> LogFile : Writes
-
-note bottom of LogFile
-  Shared Volume mounted at
-  /mnt/server_logs in Client
-end note
+Client -[#red]> Server : Network Transport
+Checker ..> Server : Audits via 'docker exec'
+Server -> LogFile : Persists Data
 @enduml
 ```
 
-## References
-- **Rsyslog Documentation**: https://www.rsyslog.com/doc/
-- **Docker Documentation**: https://docs.docker.com/
-- **PlantUML**: https://plantuml.com/
+## Variations & Fluidity
+This exercise supports the following dynamic variations:
+
+- **{RSYSLOG_PORT}**: Toggle between standard (514) and custom ports (10514).
+- **{RSYSLOG_PROTO}**: Switch between UDP (High performance) and TCP (High reliability).
+- **{SERVER_HOST}**: Supports dynamic hostname resolution for different service names.
+
+## References & Citations
+- **Rsyslog Documentation**: Used for module loading syntax (imudp/imtcp).
+- **Ubuntu 24.04 Security**: Consulted for handling syslog user permissions in minimal images.
+- **Gemini (AI Thought Partner)**: Consulted for Docker-specific rsyslog troubleshooting (disabling imklog) and creating the multi-node docker exec automation logic.

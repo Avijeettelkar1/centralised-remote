@@ -1,20 +1,33 @@
 #!/bin/bash
 
+# Verification Script
+# Checks if a log message sent from this client appears on the detached-server.
+# Uses docker exec to checks logs directly on the server (no shared volume).
+
 TEST_TAG="MyAppCheck"
 TEST_MSG="LogCheck-$(date +%s)-$RANDOM"
-LOG_FILE="/mnt/server_logs/syslog"
+# This matches the LOG_FILE variable in mysolution
+LOG_FILE="/var/log/remote_auth.log" 
+SERVER_CONTAINER="detached-server"
 
+echo "[mycheck] Sending test message: '$TEST_MSG' with tag '$TEST_TAG'"
+
+# Generate log locally
 logger -t "$TEST_TAG" "$TEST_MSG"
 
+echo "[mycheck] Waiting 3 seconds for log propagation..."
 sleep 3
 
-if [ ! -f "$LOG_FILE" ]; then
-    exit 1
-fi
+echo "[mycheck] Auditing server log file '$LOG_FILE' via docker exec..."
 
-if grep -q "$TEST_MSG" "$LOG_FILE"; then
+# Verify by executing grep inside the server container
+if docker exec "$SERVER_CONTAINER" grep -q "$TEST_MSG" "$LOG_FILE"; then
+    echo "[mycheck] SUCCESS: Found test message in server logs."
     exit 0
 else
-    tail -n 5 "$LOG_FILE"
+    echo "[mycheck] FAILURE: Test message not found in server logs."
+    echo "--- Last 5 lines of server log file ---"
+    docker exec "$SERVER_CONTAINER" tail -n 5 "$LOG_FILE" || echo "(File not found or empty)"
+    echo "---------------------------------------"
     exit 1
 fi
