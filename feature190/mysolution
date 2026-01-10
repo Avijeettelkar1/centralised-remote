@@ -2,7 +2,7 @@
 set -x
 
 # Variables
-PORT="10514"
+PORT="514"
 LOG_FILE="remote_auth.log"
 SERVER_HOSTNAME="detached-server"
 
@@ -76,5 +76,8 @@ echo "*.* @$SERVER_HOSTNAME:$PORT" > /etc/rsyslog.d/00-remote.conf
 pkill -9 rsyslogd || true
 rm -f /run/rsyslogd.pid
 rsyslogd
+
+echo "Waiting for rsyslogd to initialize..."
+sleep 2
 
 echo "DONE. Check pgrep now."

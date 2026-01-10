@@ -43,10 +43,21 @@ logger -t "$TEST_TAG" "$TEST_MSG"
 echo "[mycheck] Waiting 3 seconds for log propagation..."
 sleep 3
 
-echo "[mycheck] Auditing server log file '$LOG_FILE' on container $SERVER_ID..."
+MAX_RETRIES=10
+FOUND=0
 
-if docker exec "$SERVER_ID" grep -q "$TEST_MSG" "$LOG_FILE"; then
-    echo "[mycheck] SUCCESS: Found test message in server logs."
+for ((i=1; i<=MAX_RETRIES; i++)); do
+    echo "[mycheck] Attempt $i/$MAX_RETRIES: Auditing server log..."
+    if docker exec "$SERVER_ID" grep -q "$TEST_MSG" "$LOG_FILE"; then
+        echo "[mycheck] SUCCESS: Found test message in server logs."
+        FOUND=1
+        break
+    fi
+    echo "[mycheck] Not found yet. Waiting 2 seconds..."
+    sleep 2
+done
+
+if [ "$FOUND" -eq 1 ]; then
     exit 0
 else
     echo "[mycheck] FAILURE: Test message not found in server logs."
