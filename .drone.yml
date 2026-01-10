@@ -11,7 +11,6 @@ steps:
       - name: shared_logs
         path: /mnt/server_logs
     commands:
-      # Grant execution permissions explicitly in the pipeline
       - apt-get clean && apt-get update -y
       - apt-get install -y --fix-missing docker.io rsyslog
       - chmod +x feature190/mysolution
@@ -27,15 +26,12 @@ services:
         path: /var/log
     commands:
       - apt-get update -y && apt-get install -y rsyslog
-      # Initialize rsyslog config for generic usage
       - echo "module(load=\"imudp\")" > /etc/rsyslog.conf
       - echo "input(type=\"imudp\" port=\"514\")" >> /etc/rsyslog.conf
       - echo "module(load=\"imtcp\")" >> /etc/rsyslog.conf
       - echo "input(type=\"imtcp\" port=\"514\")" >> /etc/rsyslog.conf
-      # Ensure permissions allow reading
       - echo "\$FileCreateMode 0644" >> /etc/rsyslog.conf
       - echo "*.* /var/log/syslog" >> /etc/rsyslog.conf
-      # Start rsyslog in foreground
       - rsyslogd -n
 
 volumes:

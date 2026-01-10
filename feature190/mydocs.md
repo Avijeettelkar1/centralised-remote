@@ -68,4 +68,3 @@ end note
 - **Rsyslog Documentation**: https://www.rsyslog.com/doc/
 - **Docker Documentation**: https://docs.docker.com/
 - **PlantUML**: https://plantuml.com/
-- Generated with the assistance of an AI Coding Assistant.

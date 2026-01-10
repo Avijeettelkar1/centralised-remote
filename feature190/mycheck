@@ -1,35 +1,20 @@
 #!/bin/bash
 
-# Verification Script
-# Checks if a log message sent from this client appears on the detached-server.
-# Accesses server logs via shared volume at /mnt/server_logs.
-
 TEST_TAG="MyAppCheck"
 TEST_MSG="LogCheck-$(date +%s)-$RANDOM"
 LOG_FILE="/mnt/server_logs/syslog"
 
-echo "[mycheck] Sending test message: '$TEST_MSG' with tag '$TEST_TAG'"
-
-# Generate log
 logger -t "$TEST_TAG" "$TEST_MSG"
 
-echo "[mycheck] Waiting 3 seconds for log propagation..."
 sleep 3
 
-# Verify
 if [ ! -f "$LOG_FILE" ]; then
-    echo "[mycheck] ERROR: Log file not found at $LOG_FILE. Is the volume mounted?"
     exit 1
 fi
 
-echo "[mycheck] Checking content of $LOG_FILE..."
 if grep -q "$TEST_MSG" "$LOG_FILE"; then
-    echo "[mycheck] SUCCESS: Found test message in server logs."
     exit 0
 else
-    echo "[mycheck] FAILURE: Test message not found in server logs."
-    echo "--- Last 5 lines of log file ---"
     tail -n 5 "$LOG_FILE"
-    echo "--------------------------------"
     exit 1
 fi

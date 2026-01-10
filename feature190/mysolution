@@ -1,22 +1,12 @@
 #!/bin/bash
 
-# Variables (hardcoded for this solution instance)
 SERVER_HOST="detached-server"
 PORT="514"
 PROTOCOL="udp"
 
-echo "[mysolution] Configuring rsyslog client..."
-
-# 1. Install rsyslog if not present
 if ! command -v rsyslogd &> /dev/null; then
-    echo "[mysolution] Installing rsyslog..."
     apt-get update -y && apt-get install -y rsyslog
 fi
-
-# 2. Configure forwarding
-# Syntax: 
-#   UDP: @host:port
-#   TCP: @@host:port
 
 PREFIX="@"
 if [ "$PROTOCOL" = "tcp" ]; then
@@ -25,19 +15,11 @@ fi
 
 CONFIG_FILE="/etc/rsyslog.d/00-remote.conf"
 
-echo "[mysolution] Setting up forwarding to $SERVER_HOST:$PORT via $PROTOCOL"
 echo "*.* ${PREFIX}${SERVER_HOST}:${PORT}" > "$CONFIG_FILE"
 
-# 3. Start/Restart rsyslog
-# In a Docker container without systemd, we might need to stop the existing process or just start it if not running.
-# CAUTION: 'service rsyslog restart' might fail in minimal containers.
 if pgrep rsyslogd > /dev/null; then
-    echo "[mysolution] Restarting rsyslog..."
     pkill rsyslogd
     rsyslogd
 else
-    echo "[mysolution] Starting rsyslog..."
     rsyslogd
 fi
-
-echo "[mysolution] Done."
