@@ -2,7 +2,7 @@
 set -x
 
 # Variables
-PORT="514"
+PORT="10514"
 LOG_FILE="remote_auth.log"
 SERVER_HOSTNAME="detached-server"
 
@@ -48,6 +48,7 @@ echo "Step 1: Configuring Detached Server ($SERVER_ID)..."
 docker exec "$SERVER_ID" bash -c "
   apt-get update && apt-get install -y rsyslog
   pkill -9 rsyslogd || true
+  rm -f /run/rsyslogd.pid
   sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
   sed -i 's/#module(load=\"imudp\")/module(load=\"imudp\")/' /etc/rsyslog.conf
   sed -i 's/#input(type=\"imudp\" port=\"514\")/input(type=\"imudp\" port=\"$PORT\")/' /etc/rsyslog.conf
@@ -73,6 +74,7 @@ sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
 # if they are running 'bash mysolution', they accept local config might point to unresolvable host unless they added it to /etc/hosts.
 echo "*.* @$SERVER_HOSTNAME:$PORT" > /etc/rsyslog.d/00-remote.conf
 pkill -9 rsyslogd || true
+rm -f /run/rsyslogd.pid
 rsyslogd
 
 echo "DONE. Check pgrep now."
