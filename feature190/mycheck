@@ -9,15 +9,24 @@ SERVER_HOSTNAME="detached-server"
 # Helper to find container ID
 get_container_id() {
     local host=$1
+    
+    # Strategy 1: Direct Docker Lookup
+    if docker inspect --format '{{.Id}}' "$host" &>/dev/null; then
+        docker inspect --format '{{.Id}}' "$host"
+        return 0
+    fi
+
+    # Strategy 2: IP Resolution
     local ip
     ip=$(getent hosts "$host" | awk '{ print $1 }' | head -n 1)
-    if [ -z "$ip" ]; then return 1; fi
-    for id in $(docker ps -q); do
-        if docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$id" | grep -q "$ip"; then
-            echo "$id"
-            return 0
-        fi
-    done
+    if [ -n "$ip" ]; then
+        for id in $(docker ps -q); do
+            if docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$id" | grep -q "$ip"; then
+                echo "$id"
+                return 0
+            fi
+        done
+    fi
     return 1
 }
 

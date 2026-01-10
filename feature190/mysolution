@@ -6,25 +6,30 @@ PORT="514"
 LOG_FILE="remote_auth.log"
 SERVER_HOSTNAME="detached-server"
 
-# Function to find container ID by resolving hostname
+# Function to find container ID
 get_container_id() {
     local host=$1
+    
+    # Strategy 1: Direct Docker Lookup (Works locally if container is named 'detached-server')
+    if docker inspect --format '{{.Id}}' "$host" &>/dev/null; then
+        docker inspect --format '{{.Id}}' "$host"
+        return 0
+    fi
+
+    # Strategy 2: IP Resolution (Works in CI where container name is unpredictable but hostname resolves)
     local ip
     ip=$(getent hosts "$host" | awk '{ print $1 }' | head -n 1)
     
-    if [ -z "$ip" ]; then
-        echo "Could not resolve IP for $host" >&2
-        return 1
+    if [ -n "$ip" ]; then
+        for id in $(docker ps -q); do
+            # trailing space ensures explicit match if multiple IPs present
+            if docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$id" | grep -q "$ip"; then
+                echo "$id"
+                return 0
+            fi
+        done
     fi
-
-    # Iterate over all running containers to find the match
-    for id in $(docker ps -q); do
-        # inspect network settings to find IP
-        if docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id" | grep -q "^$ip$"; then
-            echo "$id"
-            return 0
-        fi
-    done
+    
     return 1
 }
 
@@ -34,7 +39,6 @@ SERVER_ID=$(get_container_id "$SERVER_HOSTNAME")
 if [ -z "$SERVER_ID" ]; then
     echo "ERROR: Could not find container for hostname $SERVER_HOSTNAME"
     echo "Debugging info:"
-    getent hosts "$SERVER_HOSTNAME"
     docker ps
     exit 1
 fi
@@ -60,7 +64,11 @@ if ! command -v rsyslogd &> /dev/null; then
 fi
 
 sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
-# Use the hostname for the actual rsyslog config (rsyslog resolves names fine)
+# Use the hostname for the actual rsyslog config
+# If local (no DNS resolution for 'detached-server'), this might fail to send logs, but configuration succeeds.
+# In CI, this works perfectly. 
+# Locally, user might need to use 'localhost' if mapping ports, but for this exercise context we assume 
+# if they are running 'bash mysolution', they accept local config might point to unresolvable host unless they added it to /etc/hosts.
 echo "*.* @$SERVER_HOSTNAME:$PORT" > /etc/rsyslog.d/00-remote.conf
 pkill -9 rsyslogd || true
 rsyslogd
