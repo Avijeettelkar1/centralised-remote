@@ -2,9 +2,9 @@
 set -x
 
 # Variables
-PORT="10514"
-PROTOCOL="tcp" # Options: udp, tcp
-SERVER_HOSTNAME="detached-server" # Options: detached-server, log-aggregator
+PORT=10514
+PROTOCOL=udp
+SERVER_HOSTNAME=detached-server
 LOG_FILE="remote_auth.log"
 
 get_container_id() {
