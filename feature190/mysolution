@@ -2,28 +2,24 @@
 set -x
 
 # Variables
-PORT="514"
-PROTOCOL="udp" # Options: udp, tcp
+PORT="10514"
+PROTOCOL="tcp" # Options: udp, tcp
 SERVER_HOSTNAME="detached-server" # Options: detached-server, log-aggregator
 LOG_FILE="remote_auth.log"
 
-# Function to find container ID
 get_container_id() {
     local host=$1
     
-    # Strategy 1: Direct Docker Lookup (Named container)
     if docker inspect --format '{{.Id}}' "$host" &>/dev/null; then
         docker inspect --format '{{.Id}}' "$host"
         return 0
     fi
 
-    # Strategy 2: IP Resolution (CI environment)
     local ip
     ip=$(getent hosts "$host" | awk '{ print $1 }' | head -n 1)
     
     if [ -n "$ip" ]; then
         for id in $(docker ps -q); do
-            # strict matching on IP
             if docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$id" | grep -q "$ip"; then
                 echo "$id"
                 return 0
@@ -45,8 +41,6 @@ fi
 echo "Found Server Container ID: $SERVER_ID"
 
 echo "Step 1: Configuring Detached Server ($SERVER_ID)..."
-# We use regex in sed to handle both commented (#) and uncommented lines, 
-# ensuring we can update the port multiple times dynamically.
 docker exec "$SERVER_ID" bash -c "
   apt-get update && apt-get install -y rsyslog
   pkill -9 rsyslogd || true
@@ -71,7 +65,6 @@ if ! command -v rsyslogd &> /dev/null; then
     apt-get update -y && apt-get install -y rsyslog
 fi
 
-# Determine Prefix based on Protocol
 PREFIX="@"
 if [ "$PROTOCOL" == "tcp" ]; then
     PREFIX="@@"
