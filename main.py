@@ -4,13 +4,13 @@ import sys
 import os
 
 # SERVER INFO
-HOST = "server.local"
-PORT = 22
-USER = "admin"
-PASSWORD = "admin"
+HOST = os.environ.get("SSH_HOST", "server.local")
+PORT = int(os.environ.get("SSH_PORT", "22"))
+USER = os.environ.get("SSH_USER", "admin")
+PASSWORD = os.environ.get("SSH_PASSWORD", "admin")
 
-PUBLIC_KEY_FILE = "public_key.pub"
-AUTHORIZED_KEYS_DIR = "/home/admin/.ssh"
+PUBLIC_KEY_FILE = os.environ.get("SSH_PUB_KEY", "public_key.pub")
+AUTHORIZED_KEYS_DIR = "/home/" + USER + "/.ssh" if USER != "root" else "/root/.ssh"
 AUTHORIZED_KEYS_FILE = f"{AUTHORIZED_KEYS_DIR}/authorized_keys"
 
 def ensure_key_format(pub):
@@ -52,7 +52,7 @@ def main():
     print("Public key installed.")
 
     # 4️⃣ ENABLE PASSWORDLESS SUDO
-    ssh.exec_command('echo "admin ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/admin')
+    ssh.exec_command(f'echo "{USER} ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/{USER}')
 
     print("Passwordless sudo enabled.")
 

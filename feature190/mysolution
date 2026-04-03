@@ -3,7 +3,7 @@ set -x
 
 # Variables
 PORT=10514
-PROTOCOL=udp
+PROTOCOL=tcp
 SERVER_HOSTNAME=detached-server
 LOG_FILE="remote_auth.log"
 

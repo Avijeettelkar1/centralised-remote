@@ -4,7 +4,7 @@ set -x
 TEST_TAG="MyAppCheck"
 TEST_MSG="LogCheck-$(date +%s)-$RANDOM"
 LOG_FILE="/var/log/remote_auth.log"
-SERVER_HOSTNAME="detached-server"
+SERVER_HOSTNAME=log-aggregator
 
 get_container_id() {
     local host=$1
